@@ -211,3 +211,82 @@
 .ticket-form-link{display:inline-flex;align-items:center;gap:8px;margin-top:20px;color:#174b96;font-size:14px;font-weight:700}
 .registration-section{scroll-margin-top:100px;padding-top:28px}
 .registration-section .form{max-width:760px}
+
+
+/* Sponsorship */
+.sponsor-intro{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:24px 28px;border:1px solid #e6ddc9;border-radius:16px;background:linear-gradient(115deg,#fffaf0,#f5f8fc);margin-bottom:30px}
+.sponsor-intro p{margin:4px 0 0}
+.sponsor-intro .eyebrow{font-size:10px}
+.sponsor-intro a{white-space:nowrap;margin:0}
+.sponsor-form{max-width:none;margin:0;gap:26px;scroll-margin-top:95px}
+.sponsor-options{border:0;padding:0;margin:0;min-width:0}
+.sponsor-options legend{font:600 25px Georgia,serif;color:var(--navy);margin-bottom:4px}
+.sponsor-help,.page-content .sponsor-help{font-size:14px;color:var(--muted);margin:0 0 15px}
+.sponsor-option-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.sponsor-form .sponsor-option{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:4px;cursor:pointer;border:1px solid #dce1e8;background:#fff;border-radius:15px;padding:20px;box-shadow:0 4px 12px #071b3508;transition:border-color .2s,background .2s,box-shadow .2s}
+.sponsor-form .sponsor-option:hover{box-shadow:0 12px 26px #071b3515}
+.sponsor-form .sponsor-option.selected{border-color:var(--accent);background:var(--tint);box-shadow:0 0 0 2px var(--ring)}
+.sponsor-option.gold{--accent:#a77b29;--tint:#fff9eb;--ring:#d9ad5735}
+.sponsor-option.silver{--accent:#65798e;--tint:#f1f5fa;--ring:#8fa5be35}
+.sponsor-option.bronze{--accent:#965b32;--tint:#fff4ec;--ring:#c9875735}
+.sponsor-form .sponsor-option input{position:absolute;top:18px;right:18px;width:18px;height:18px;padding:0;accent-color:var(--accent);cursor:pointer}
+.sponsor-option:focus-within{outline:2px solid var(--accent);outline-offset:3px}
+.sponsor-icon,.sponsor-section-icon{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--tint,#f3eee1);color:var(--accent,#8c6828);margin-bottom:8px}
+.sponsor-option-name{font-size:15px;color:var(--navy);font-weight:700}
+.sponsor-option strong{font:700 36px/1.15 Georgia,serif;color:var(--navy)}
+.sponsor-option small{font-size:12px;color:var(--muted)}
+.sponsor-selected{display:inline-flex;align-items:center;gap:4px;color:var(--accent);font-size:11px;font-weight:700;margin-top:6px}
+.sponsor-workspace{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(245px,.85fr);gap:20px;align-items:start}
+.sponsor-details-panel,.sponsor-summary{border:1px solid #e0e4ea;border-radius:16px;padding:24px;background:white;min-width:0}
+.sponsor-details-panel{display:grid;gap:18px}
+.sponsor-section-title,.summary-heading{display:flex;align-items:center;gap:12px}
+.sponsor-section-icon{margin:0;flex-shrink:0}
+.page-content .sponsor-section-title h2,.page-content .summary-heading h2{font:600 22px Georgia,serif;margin:0;color:var(--navy)}
+.sponsor-section-title .sponsor-help{margin:3px 0 0}
+.form .sponsor-toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#f6f8fb;border:1px solid #e1e7ee;border-radius:10px;padding:13px;cursor:pointer}
+.sponsor-toggle b,.sponsor-toggle small{display:block}
+.sponsor-toggle small{font-weight:400;color:var(--muted);font-size:12px;margin-top:3px}
+.form .sponsor-toggle input,.form .sponsor-consent input{width:18px;height:18px;padding:0;flex:0 0 18px;accent-color:#916922;cursor:pointer}
+.sponsor-fields,.sponsor-name-fields{display:grid;gap:14px;min-width:0}
+.sponsor-name-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+.sponsor-name-fields label:first-child{grid-column:1/-1}
+.sponsor-fields label{min-width:0}
+.sponsor-fields input{min-width:0}
+.sponsor-privacy-box{border:1px solid #e0e6ee;border-radius:10px;overflow:hidden}
+.form .sponsor-privacy-trigger{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;background:#f6f8fb;color:var(--navy);padding:12px;text-align:left;border-radius:0;font-size:13px}
+.sponsor-privacy-trigger span{display:inline-flex;align-items:center;gap:8px}
+.sponsor-privacy-box p{font-size:13px;margin:0;padding:12px}
+.sponsor-privacy-box a,.sponsor-consent a{text-decoration:underline;text-underline-offset:3px;color:#174b96}
+.form .sponsor-consent{display:flex;align-items:flex-start;gap:10px;line-height:1.5;font-size:14px;font-weight:400;cursor:pointer}
+.sponsor-consent input{margin:2px 0 0}
+.sponsor-consent span{min-width:0}
+.sponsor-summary{position:sticky;top:92px;background:linear-gradient(155deg,#f8faff,#fff 62%);display:grid;gap:16px;box-shadow:0 8px 24px #071b350a}
+.summary-heading{color:#936e28}
+.summary-price{display:grid;gap:2px;border-top:1px solid #e1e6ee;border-bottom:1px solid #e1e6ee;padding:16px 0}
+.summary-price span{font-weight:700;color:var(--navy)}
+.summary-price strong{font:700 42px Georgia,serif;color:var(--navy)}
+.summary-price small,.sponsor-summary>small{color:var(--muted);font-size:12px}
+.summary-progress{display:grid;gap:9px}
+.summary-progress div{display:flex;align-items:center;gap:9px;font-size:13px;color:var(--muted)}
+.summary-progress div span{display:grid;place-items:center;width:19px;height:19px;border:1px solid #cbd4df;border-radius:50%}
+.summary-progress .complete{color:#276344}
+.summary-progress .complete span{background:#e4f3e9;border-color:#a3cfb1}
+.summary-visibility{display:flex;align-items:flex-start;gap:7px;font-size:12px;color:var(--muted)}
+.form .sponsor-summary button{width:100%;justify-content:center;background:#e1b660;color:#12233a}
+.public-sponsors{margin-top:50px}
+@media(max-width:760px){
+ .sponsor-workspace{grid-template-columns:1fr}
+ .sponsor-summary{position:static}
+ .sponsor-intro{align-items:flex-start;flex-direction:column;padding:18px}
+ .sponsor-option-grid{gap:9px}
+ .sponsor-form .sponsor-option{padding:13px}
+ .sponsor-option strong{font-size:28px}
+ .sponsor-option small{font-size:11px}
+}
+@media(max-width:480px){
+ .sponsor-option-grid{grid-template-columns:1fr}
+ .sponsor-name-fields{grid-template-columns:1fr}
+ .sponsor-name-fields label:first-child{grid-column:auto}
+ .sponsor-details-panel,.sponsor-summary{padding:17px}
+}
+@media(prefers-reduced-motion:reduce){.sponsor-form .sponsor-option{transition:none}}

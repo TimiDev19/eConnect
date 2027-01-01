@@ -1,10 +1,13 @@
 import {notFound} from 'next/navigation';
 import Link from 'next/link';
+import {ArrowDown,Handshake} from 'lucide-react';
 import {titles,faq} from '@/lib/content';
 import {getSettings} from '@/lib/db';
 import {SubmissionForm} from '@/components/forms';
 import {AboutSummit} from '@/components/about';
 import {TicketCards} from '@/components/tickets';
+import {SponsorshipForm} from '@/components/sponsorship';
+import {getPublicSponsors} from '@/lib/sponsor-data';
 import {activeTicket,activeTicketCategory,formatTicketAmount,ticketDetails,ticketCategories} from '@/lib/tickets';
 import {FAQAccordion,HeadingItem,LiftCard,PageHeading,Reveal,Stagger,StaggerItem} from '@/components/motion';
 export const dynamic='force-dynamic';
@@ -16,7 +19,16 @@ export default async function Page({params}:{params:Promise<{slug:string}>}){con
  case 'programme':body=<><div className="timeline">{s.programme.map((x,i)=><Reveal key={i}><article><small>{i===0?'6:00 PM':i===s.programme.length-1?'11:00 PM':'Programme session'}</small><h2>{x}</h2></article></Reveal>)}</div><div className="notice">Programme subject to update. Final programme and speaker details will be announced by the Planning Committee.</div></>;break;
  case 'speakers':body=s.speakers.length?<Stagger className="cards">{s.speakers.map((x,i)=><StaggerItem key={i}><LiftCard>{x.photo&&<img src={x.photo} alt={x.name}/>}<h3>{x.name}</h3><b>{x.designation} · {x.country}</b><p>{x.bio}</p></LiftCard></StaggerItem>)}</Stagger>:<div className="notice">Distinguished speakers and panelists will be announced soon.</div>;break;
  case 'showcase':body=<><p>Share your E-Club’s service project with the global summit community. Applications are reviewed by the Planning Committee.</p><SubmissionForm kind="showcase"/></>;break;
- case 'sponsorship':body=<><p>Sponsorship is open to Rotary clubs, organisations and companies.</p><Stagger className="cards">{['Gold','Silver','Bronze'].map(x=><StaggerItem key={x}><LiftCard className={"card sponsor-card "+x.toLowerCase()}><span className="sponsor-accent"/><h3>{x} Sponsor</h3></LiftCard></StaggerItem>)}</Stagger><div className="notice">{s.sponsorship.details}</div><SubmissionForm kind="sponsorship"/></>;break;
+ case 'sponsorship':{
+  const sponsors=await getPublicSponsors();
+  body=<><div className="sponsor-intro"><div><div className="eyebrow"><span/> SPONSORSHIP</div><p>Sponsorship is open to Rotary clubs, organisations and companies.</p></div>
+   <a className="text-link" href="#sponsor-registration"><Handshake size={17}/> Choose a category <ArrowDown size={15}/></a></div>
+   <SponsorshipForm packages={s.sponsorship.packages}/>
+   {sponsors.length>0&&<section className="public-sponsors"><h2>Our sponsors</h2><Stagger className="cards">
+    {sponsors.map((s,i)=><StaggerItem key={i}><LiftCard><small>{s.category} Sponsor</small><h3>{s.name}</h3>{s.club&&<p>{s.club}</p>}</LiftCard></StaggerItem>)}
+   </Stagger></section>}
+  </>;break;
+ }
  case 'register':{
   const now=new Date();const active=activeTicket(s.registration.ticketTiers,now);const category=activeTicketCategory(now);
   body=<><TicketCards tiers={s.registration.ticketTiers} active={category}/>

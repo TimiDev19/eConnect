@@ -3,6 +3,7 @@ import {z} from 'zod';
 import {createHmac,timingSafeEqual} from 'crypto';
 import {Resend} from 'resend';
 import {activeTicket,defaultTicketTiers,ticketCategories,ticketCurrencies} from '@/lib/tickets';
+import {defaultSponsorPackages,sponsorCategories,sponsorPackage} from '@/lib/sponsorship';
 import {db,getSettings} from '@/lib/db';
 import {admin,limit,notify,paystack,ref,verifyPayment} from '@/lib/server';
 export const runtime='nodejs';
@@ -13,7 +14,10 @@ const email=z.string().trim().email().max(254).transform(x=>x.toLowerCase());
 const consent=z.literal('yes');
 const schemas:Record<string,z.ZodTypeAny>={
  showcase:z.object({club:str,country:str,region:str,contact:str,email,title:str,description:z.string().trim().min(1).max(5000),category:str,website:z.string().url().max(500).optional().or(z.literal('')),consent}),
- sponsorship:z.object({organisation:str,contact:str,email,country:str,category:z.enum(['Gold','Silver','Bronze']),message:z.string().min(1).max(5000),consent}),
+ sponsorship:z.union([
+  z.object({anonymous:z.literal('yes'),email,category:z.enum(sponsorCategories),amount:z.coerce.number().int().positive(),currency:z.enum(ticketCurrencies),consent}),
+  z.object({anonymous:z.literal('no'),name:str,club:str,phone:z.string().trim().min(5).max(40),email,category:z.enum(sponsorCategories),amount:z.coerce.number().int().positive(),currency:z.enum(ticketCurrencies),consent})
+ ]),
  contact:z.object({contact:str,email,message:z.string().min(1).max(5000),consent}),
  register:z.object({
   first:str,last:str,club:str,district:str,country:str,email,
@@ -36,8 +40,12 @@ export async function POST(req:Request,{params}:Context){const path=(await param
   const actor=await admin(req);if(!actor)return fail('Unauthorized',401);
   const input=await req.json();const client=db();
   if(input.action==='settings'){
-   const schema=z.object({event:z.object({name:str,theme:str}),venue:z.object({name:str,location:str}),speakers:z.array(z.object({name:str,designation:str,country:str,bio:z.string().max(5000),photo:z.string().url().optional()})),programme:z.array(str).min(2),faq:z.array(z.object({question:str,answer:z.string().max(5000)})),registration:z.object({open:z.boolean(),fees:z.array(z.object({category:z.enum(['Physical','Virtual','Guest','Sponsorship']),amount:z.number().int().positive(),currency:z.enum(ticketCurrencies)})),ticketTiers:z.array(z.object({category:z.enum(ticketCategories),amount:z.number().int().positive().max(100000000),currency:z.enum(ticketCurrencies)})).length(3).refine(t=>new Set(t.map(x=>x.category)).size===3&&new Set(t.map(x=>x.currency)).size===1,'Each ticket category must appear once with the same currency').default(defaultTicketTiers)}),sponsorship:z.object({details:str}),livestream:z.object({details:str}),announcements:z.array(str)});
-   const value=schema.parse(input.value);if(actor.role!=='admin'&&JSON.stringify(value.registration)!==JSON.stringify((await getSettings()).registration))return fail('Only administrators can change registration settings',403);
+   const schema=z.object({event:z.object({name:str,theme:str}),venue:z.object({name:str,location:str}),speakers:z.array(z.object({name:str,designation:str,country:str,bio:z.string().max(5000),photo:z.string().url().optional()})),programme:z.array(str).min(2),faq:z.array(z.object({question:str,answer:z.string().max(5000)})),registration:z.object({open:z.boolean(),fees:z.array(z.object({category:z.enum(['Physical','Virtual','Guest','Sponsorship']),amount:z.number().int().positive(),currency:z.enum(ticketCurrencies)})),ticketTiers:z.array(z.object({category:z.enum(ticketCategories),amount:z.number().int().positive().max(100000000),currency:z.enum(ticketCurrencies)})).length(3).refine(t=>new Set(t.map(x=>x.category)).size===3&&new Set(t.map(x=>x.currency)).size===1,'Each ticket category must appear once with the same currency').default(defaultTicketTiers)}),sponsorship:z.object({details:str,packages:z.array(z.object({category:z.enum(sponsorCategories),amount:z.number().int().positive().max(100000000),currency:z.enum(ticketCurrencies)})).length(3).refine(p=>new Set(p.map(x=>x.category)).size===3,'Each sponsor category must appear once').default(defaultSponsorPackages)}),livestream:z.object({details:str}),announcements:z.array(str)});
+   const value=schema.parse(input.value);
+   if(actor.role!=='admin'){
+    const current=await getSettings();
+    if(JSON.stringify(value.registration)!==JSON.stringify(current.registration)||JSON.stringify(value.sponsorship.packages)!==JSON.stringify(current.sponsorship.packages))return fail('Only administrators can change payment settings',403);
+   }
    const {error}=await client.from('event_settings').upsert({id:'public',value,updated_at:new Date().toISOString()});if(error)throw error;
   }else if(input.action==='review'){
    const table=z.enum(['project_showcases','sponsorship_enquiries']).parse(input.table);const status=z.enum(['pending','approved','rejected']).parse(input.status);const id=z.string().uuid().parse(input.id);
@@ -50,8 +58,10 @@ export async function POST(req:Request,{params}:Context){const path=(await param
    const id=z.string().uuid().parse(input.id);
    const {data:enquiry,error:ee}=await client.from('sponsorship_enquiries').select('*').eq('id',id).single();
    if(ee||!enquiry||enquiry.status!=='approved')return fail('Approve the enquiry first');
-   const fee=(await getSettings()).registration.fees.find(f=>f.category==='Sponsorship');
-   if(!fee)return fail('Configure an approved sponsorship amount first');
+   if(enquiry.details?.anonymous||!enquiry.details?.email)return fail('This sponsorship has no payment email');
+   const category=z.enum(sponsorCategories).parse(enquiry.details.category);
+   const fee=sponsorPackage((await getSettings()).sponsorship.packages,category);
+   if(!fee)return fail('Configure the sponsorship price first');
    const {data:existing}=await client.from('payments').select('id').eq('category','Sponsorship').contains('provider_data',{enquiryId:id}).maybeSingle();
    if(existing)return fail('A payment already exists for this enquiry',409);
    const paymentRef=ref('PAY');
@@ -89,9 +99,24 @@ export async function POST(req:Request,{params}:Context){const path=(await param
    file_path=ref('FILE')+'.'+type[1];const {error}=await client.storage.from('showcase-files').upload(file_path,bytes,{contentType:type[0],upsert:false});if(error)throw error;
   }
   const {error}=await client.from('project_showcases').insert({details:data,file_path});if(error)throw error;
- }else if(path[1]==='sponsorship'||path[1]==='contact'){
-  const {error}=await client.from(path[1]==='sponsorship'?'sponsorship_enquiries':'contact_messages').insert({details:data});if(error)throw error;
-  await notify('rotaryeclubsconnect@gmail.com','E-CONNECT 2027 '+path[1]+' enquiry',JSON.stringify(data,null,2));
+ }else if(path[1]==='sponsorship'){
+  if(!process.env.PAYSTACK_SECRET_KEY)return fail('Sponsorship payments are not configured',503);
+  const d=data as z.infer<typeof schemas.sponsorship>;
+  const settings=await getSettings();const price=sponsorPackage(settings.sponsorship.packages,d.category);
+  if(!price)return fail('Sponsorship pricing is unavailable',503);
+  if(d.amount!==price.amount||d.currency!==price.currency)return fail('Sponsorship pricing changed. Refresh the page before continuing.',409);
+  const reference=ref('SPN');const anonymous=d.anonymous==='yes';
+  const details={reference,category:d.category,anonymous,publicRecognition:true,amount:price.amount,currency:price.currency,
+   ...(!anonymous?{name:d.name,club:d.club,phone:d.phone,email:d.email,consent:d.consent}:{consent:d.consent})};
+  const {data:enquiry,error:ee}=await client.from('sponsorship_enquiries').insert({details}).select('id').single();if(ee)throw ee;
+  const paymentRef=ref('PAY');
+  const {error:pe}=await client.from('payments').insert({reference:paymentRef,category:'Sponsorship',amount:price.amount,currency:price.currency,provider_data:{enquiryId:enquiry.id,email:d.email,anonymous,sponsorCategory:d.category}});
+  if(pe)throw pe;
+  const result=await paystack('/transaction/initialize',{email:d.email,amount:price.amount,currency:price.currency,reference:paymentRef,callback_url:(process.env.NEXT_PUBLIC_SITE_URL||new URL(req.url).origin)+'/api/payment/callback'});
+  return NextResponse.json({reference,authorizationUrl:result.authorization_url});
+ }else if(path[1]==='contact'){
+  const {error}=await client.from('contact_messages').insert({details:data});if(error)throw error;
+  await notify('rotaryeclubsconnect@gmail.com','E-CONNECT 2027 contact enquiry',JSON.stringify(data,null,2));
  }else{
   const settings=await getSettings();if(!settings.registration.open)return fail('Registration is not open',403);
   const d=data as z.infer<typeof schemas.register>;const fee=activeTicket(settings.registration.ticketTiers);
