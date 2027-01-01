@@ -1,0 +1,118 @@
+import {NextResponse} from 'next/server';
+import {z} from 'zod';
+import {createHmac,timingSafeEqual} from 'crypto';
+import {Resend} from 'resend';
+import {db,getSettings} from '@/lib/db';
+import {admin,limit,notify,paystack,ref,verifyPayment} from '@/lib/server';
+export const runtime='nodejs';
+export const dynamic='force-dynamic';
+type Context={params:Promise<{path:string[]}>};
+const str=z.string().trim().min(1).max(500);
+const email=z.string().trim().email().max(254).transform(x=>x.toLowerCase());
+const consent=z.literal('yes');
+const schemas:Record<string,z.ZodTypeAny>={
+ showcase:z.object({club:str,country:str,region:str,contact:str,email,title:str,description:z.string().trim().min(1).max(5000),category:str,website:z.string().url().max(500).optional().or(z.literal('')),consent}),
+ sponsorship:z.object({organisation:str,contact:str,email,country:str,category:z.enum(['Gold','Silver','Bronze']),message:z.string().min(1).max(5000),consent}),
+ contact:z.object({contact:str,email,message:z.string().min(1).max(5000),consent}),
+ register:z.object({first:str,last:str,email,phone:str,country:str,city:str,club:str,clubNumber:str,district:str,designation:str,region:str,attendance:z.enum(['Physical','Virtual']),guests:z.coerce.number().int().min(0).max(10),dietary:z.string().max(500).optional(),accessibility:z.string().max(500).optional(),source:str,consent,communications:consent})
+};
+const fail=(error:string,status=400)=>NextResponse.json({error},{status});
+export async function POST(req:Request,{params}:Context){const path=(await params).path;try{
+ if(path[0]==='webhook'){
+  const key=process.env.PAYSTACK_SECRET_KEY;if(!key)return fail('Not configured',503);
+  const raw=await req.text();const sig=req.headers.get('x-paystack-signature')||'';
+  const expected=createHmac('sha512',key).update(raw).digest('hex');
+  if(sig.length!==expected.length||!timingSafeEqual(Buffer.from(sig),Buffer.from(expected)))return fail('Invalid signature',401);
+  const event=JSON.parse(raw);if(event.event==='charge.success'&&typeof event.data?.reference==='string')await verifyPayment(event.data.reference);
+  return NextResponse.json({ok:true});
+ }
+ if(path[0]==='admin'){
+  const actor=await admin(req);if(!actor)return fail('Unauthorized',401);
+  const input=await req.json();const client=db();
+  if(input.action==='settings'){
+   const schema=z.object({event:z.object({name:str,theme:str}),venue:z.object({name:str,location:str}),speakers:z.array(z.object({name:str,designation:str,country:str,bio:z.string().max(5000),photo:z.string().url().optional()})),programme:z.array(str).min(2),faq:z.array(z.object({question:str,answer:z.string().max(5000)})),registration:z.object({open:z.boolean(),fees:z.array(z.object({category:z.enum(['Physical','Virtual','Guest','Sponsorship']),amount:z.number().int().positive(),currency:z.enum(['NGN','GHS','ZAR','KES','USD'])}))}),sponsorship:z.object({details:str}),livestream:z.object({details:str}),announcements:z.array(str)});
+   const value=schema.parse(input.value);if(actor.role!=='admin'&&JSON.stringify(value.registration)!==JSON.stringify((await getSettings()).registration))return fail('Only administrators can change registration settings',403);if(value.registration.open&&!value.registration.fees.some(f=>f.category==='Physical'||f.category==='Virtual'))return fail('Approved fees are required before opening registration');
+   const {error}=await client.from('event_settings').upsert({id:'public',value,updated_at:new Date().toISOString()});if(error)throw error;
+  }else if(input.action==='review'){
+   const table=z.enum(['project_showcases','sponsorship_enquiries']).parse(input.table);const status=z.enum(['pending','approved','rejected']).parse(input.status);const id=z.string().uuid().parse(input.id);
+   const {error}=await client.from(table).update({status}).eq('id',id);if(error)throw error;
+  }else if(input.action==='registration'){
+   const id=z.string().uuid().parse(input.id);const status=z.enum(['pending','cancelled']).parse(input.status);
+   const {error}=await client.from('registrations').update({status,updated_at:new Date().toISOString()}).eq('id',id).neq('status','confirmed');if(error)throw error;
+  }else if(input.action==='sponsor_payment'){
+   if(actor.role!=='admin')return fail('Administrator access required',403);
+   const id=z.string().uuid().parse(input.id);
+   const {data:enquiry,error:ee}=await client.from('sponsorship_enquiries').select('*').eq('id',id).single();
+   if(ee||!enquiry||enquiry.status!=='approved')return fail('Approve the enquiry first');
+   const fee=(await getSettings()).registration.fees.find(f=>f.category==='Sponsorship');
+   if(!fee)return fail('Configure an approved sponsorship amount first');
+   const {data:existing}=await client.from('payments').select('id').eq('category','Sponsorship').contains('provider_data',{enquiryId:id}).maybeSingle();
+   if(existing)return fail('A payment already exists for this enquiry',409);
+   const paymentRef=ref('PAY');
+   const {error:pe}=await client.from('payments').insert({reference:paymentRef,category:'Sponsorship',amount:fee.amount,currency:fee.currency,provider_data:{enquiryId:id,email:enquiry.details.email}});
+   if(pe)throw pe;
+   const result=await paystack('/transaction/initialize',{email:enquiry.details.email,amount:fee.amount,currency:fee.currency,reference:paymentRef,callback_url:(process.env.NEXT_PUBLIC_SITE_URL||new URL(req.url).origin)+'/api/payment/callback'});
+   await notify(enquiry.details.email,'E-CONNECT 2027 sponsorship contribution','Your approved contribution payment link: '+result.authorization_url);
+  }else if(input.action==='retry_email'){
+   if(actor.role!=='admin'||!process.env.RESEND_API_KEY||!process.env.EMAIL_FROM)return fail('Email service unavailable',503);
+   const id=z.string().uuid().parse(input.id);
+   const {data:n,error:ne}=await client.from('email_notifications').select('*').eq('id',id).in('status',['pending','failed']).single();
+   if(ne||!n)return fail('Notification is not eligible for retry');
+   const sent=await new Resend(process.env.RESEND_API_KEY).emails.send({from:process.env.EMAIL_FROM,to:n.recipient,subject:n.subject,text:n.body});
+   if(sent.error)throw Error('Email delivery failed');
+   await client.from('email_notifications').update({status:'sent'}).eq('id',id);
+  }else if(input.action==='email'){
+   if(actor.role!=='admin')return fail('Administrator access required',403);const subject=z.string().min(1).max(200).parse(input.subject);const body=z.string().min(1).max(10000).parse(input.body);
+   const {data,error}=await client.from('attendees').select('email');if(error)throw error;
+   for(const a of data||[])await notify(a.email,subject,body);
+  }else return fail('Unknown action');
+  await client.from('audit_logs').insert({actor:actor.id,action:input.action});return NextResponse.json({ok:true});
+ }
+ if(path[0]!=='submit'||!schemas[path[1]])return fail('Not found',404);
+ if(!await limit(req,path[1]))return fail('Too many submissions. Please try again later.',429);
+ const form=await req.formData();if(form.get('website_check'))return fail('Invalid submission');
+ const raw=Object.fromEntries([...form.entries()].filter(([k,v])=>k!=='file'&&typeof v==='string'));
+ const data=schemas[path[1]].parse(raw);const client=db();
+ if(path[1]==='showcase'){
+  const file=form.get('file');let file_path:string|null=null;
+  if(file instanceof File&&file.size){
+   if(file.size>4*1024*1024)return fail('File must be under 4 MB');
+   const bytes=Buffer.from(await file.arrayBuffer());
+   const types=[['image/jpeg','jpg',bytes.subarray(0,3).equals(Buffer.from([255,216,255]))],['image/png','png',bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))],['image/webp','webp',bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP'],['application/pdf','pdf',bytes.toString('ascii',0,5)==='%PDF-']] as const;
+   const type=types.find(t=>t[2]);if(!type)return fail('Unsupported file type');
+   file_path=ref('FILE')+'.'+type[1];const {error}=await client.storage.from('showcase-files').upload(file_path,bytes,{contentType:type[0],upsert:false});if(error)throw error;
+  }
+  const {error}=await client.from('project_showcases').insert({details:data,file_path});if(error)throw error;
+ }else if(path[1]==='sponsorship'||path[1]==='contact'){
+  const {error}=await client.from(path[1]==='sponsorship'?'sponsorship_enquiries':'contact_messages').insert({details:data});if(error)throw error;
+  await notify('rotaryeclubsconnect@gmail.com','E-CONNECT 2027 '+path[1]+' enquiry',JSON.stringify(data,null,2));
+ }else{
+  const settings=await getSettings();if(!settings.registration.open)return fail('Registration is not open',403);
+  const d=data as z.infer<typeof schemas.register>;const fee=settings.registration.fees.find(f=>f.category===d.attendance);
+  if(!fee||!Number.isSafeInteger(fee.amount)||fee.amount<=0)return fail('Registration fees are not configured',503);
+  const guestFee=settings.registration.fees.find(f=>f.category==='Guest'&&f.currency===fee.currency);
+  if(d.guests&&!guestFee)return fail('Guest tickets are unavailable');
+  const amount=fee.amount+d.guests*(guestFee?.amount||0);
+  const {data:a,error:ae}=await client.from('attendees').insert({email:d.email,details:d}).select('id').single();if(ae)return fail('An attendee with this email already exists or registration could not be created',409);
+  const reference=ref('EC27');const {data:r,error:re}=await client.from('registrations').insert({reference,attendee_id:a.id,attendance:d.attendance,country:d.country,details:d}).select('id').single();if(re)throw re;
+  const paymentRef=ref('PAY');const {error:pe}=await client.from('payments').insert({reference:paymentRef,registration_id:r.id,category:d.attendance,amount,currency:fee.currency});if(pe)throw pe;
+  const result=await paystack('/transaction/initialize',{email:d.email,amount,currency:fee.currency,reference:paymentRef,callback_url:(process.env.NEXT_PUBLIC_SITE_URL||new URL(req.url).origin)+'/api/payment/callback'});
+  return NextResponse.json({reference,authorizationUrl:result.authorization_url});
+ }
+ return NextResponse.json({ok:true});
+ }catch(e){if(e instanceof z.ZodError)return fail('Please check the submitted fields');console.error('Request failed',e instanceof Error?e.message:'service error');return fail('Unable to complete request. Please try again later.',503)}
+}
+export async function GET(req:Request,{params}:Context){const path=(await params).path;try{
+ if(path[0]==='payment'&&path[1]==='callback'){
+  const reference=new URL(req.url).searchParams.get('reference');if(!reference)return NextResponse.redirect(new URL('/confirmation?status=pending',req.url));
+  await verifyPayment(reference);return NextResponse.redirect(new URL('/confirmation?reference='+encodeURIComponent(reference),req.url));
+ }
+ if(path[0]==='admin'){
+  if(!await admin(req))return fail('Unauthorized',401);const client=db();
+  if(path[1]==='file'){const file=new URL(req.url).searchParams.get('path');if(!file||!/^FILE-[A-F0-9]+\.(jpg|png|webp|pdf)$/.test(file))return fail('Invalid file');const {data,error}=await client.storage.from('showcase-files').createSignedUrl(file,60);if(error)throw error;return NextResponse.json(data)}
+  const tables=['attendees','registrations','payments','project_showcases','sponsorship_enquiries','contact_messages','event_settings','email_notifications','audit_logs'] as const;
+  const entries=await Promise.all(tables.map(async t=>{const {data,error}=await client.from(t).select('*').limit(1000);if(error)throw error;return [t,data]}));return NextResponse.json(Object.fromEntries(entries));
+ }
+ return fail('Not found',404);
+ }catch{return fail('Unable to complete request',503)}
+}
