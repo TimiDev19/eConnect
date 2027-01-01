@@ -186,3 +186,23 @@
 .about-hero-content>div>p{max-width:560px;text-wrap:balance}
 .theme-tabs button,.theme-panel{scroll-margin-top:100px}
 @media(max-width:520px){.about-hero-image{mask-image:none}}
+.nav-cta-wrap{flex-shrink:0}
+@media(max-width:850px){.nav-cta-wrap{margin-left:auto}}
+@media(max-width:400px){.nav-cta-wrap{display:none}.hamb{margin-left:auto}}
+
+.ticket-section{padding:8px 0 30px}
+.ticket-section h2,.registration-section h2{font:600 clamp(30px,3vw,44px)/1.15 Playfair,Georgia,serif;letter-spacing:-1px;margin:12px 0}
+.ticket-section>p{color:var(--muted);margin:0 0 20px}
+.ticket-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.ticket-card{height:100%;border:1px solid #e1dcd0;border-radius:14px;background:#fff;padding:clamp(18px,2.4vw,32px)}
+.ticket-card.current{border-color:#c69e50;background:linear-gradient(145deg,#fffaf0,#fff);box-shadow:0 8px 24px #a67a3017}
+.ticket-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.ticket-icon{display:grid;place-items:center;width:40px;height:40px;border-radius:10px;background:#f7efdf;color:#926a29}
+.ticket-badge{display:inline-flex;align-items:center;gap:5px;background:#f2e3bd;color:#654714;padding:5px 9px;border-radius:20px;font-size:11px;font-weight:700}
+.ticket-card h3{font:600 clamp(22px,2vw,30px)/1.2 Playfair,Georgia,serif;margin:17px 0 8px}
+.ticket-price{font:700 clamp(32px,3vw,46px)/1.15 Playfair,Georgia,serif;color:var(--navy)}
+.ticket-price small{font:600 12px Inter,Arial,sans-serif;color:var(--muted);white-space:nowrap}
+.ticket-dates{display:flex;align-items:center;gap:7px;margin:14px 0 8px;color:#795a24;font-size:13px;font-weight:700}
+.ticket-card p{font-size:14px;color:var(--muted);margin:0}
+.registration-section{border-top:1px solid #e4dfd4;padding-top:14px}
+@media(max-width:760px){.ticket-grid{grid-template-columns:1fr}.ticket-card{padding:20px}}

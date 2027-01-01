@@ -5,7 +5,6 @@ import Link from 'next/link';
 import {AnimatePresence,motion,useReducedMotion} from 'framer-motion';
 import {ArrowRight,ArrowUpRight,BookOpen,Compass,Globe2,Handshake,Landmark,MapPin,Network,Users,Video,HeartHandshake} from 'lucide-react';
 import {ease,LiftCard,Reveal,Stagger,StaggerItem} from './motion';
-import {rsvp} from './chrome';
 
 const regions=['Africa','Americas','Europe','Asia','Australia'];
 const themes=[
@@ -117,7 +116,7 @@ export function AboutSummit(){
    <Stagger className="audience-grid">{audiences.map(({icon:Icon,title,text})=><StaggerItem key={title}><LiftCard className="audience-card"><span className="audience-icon"><Icon size={23}/></span><h3>{title}</h3><p>{text}</p></LiftCard></StaggerItem>)}</Stagger>
   </section>
   <section className="about-cta"><Reveal className="container about-cta-inner"><div><div className="eyebrow light"><span/> JOIN THE SUMMIT</div><h2>Meet in Barcelona.</h2><p>Sunday, 27 June 2027 · 6:00 PM – 11:00 PM CEST</p></div>
-   <div className="about-cta-actions"><a className="button gold" href={rsvp} target="_blank" rel="noreferrer">RSVP NOW <ArrowUpRight size={17}/></a><Link className="button outline" href="/programme">View programme <BookOpen size={17}/></Link></div>
+   <div className="about-cta-actions"><Link className="button gold" href="/programme">View programme <BookOpen size={17}/></Link><Link className="button outline" href="/showcase">Explore showcase <ArrowUpRight size={17}/></Link></div>
   </Reveal></section>
  </>
 }

@@ -3,6 +3,7 @@ import {useState} from 'react';
 import {AnimatePresence,motion,useReducedMotion} from 'framer-motion';
 import {CheckCircle2,Send} from 'lucide-react';
 import {buttonVariants} from '@/components/ui/button';
+import type {TicketCategory,TicketCurrency} from '@/lib/tickets';
 import {ease,rise,stagger} from './motion';
 type Field={name:string;label:string;type?:string;options?:string[];optional?:boolean};
 const fields:Record<string,Field[]>={
@@ -11,7 +12,7 @@ const fields:Record<string,Field[]>={
  contact:[{name:'contact',label:'Your name'},{name:'email',label:'Email',type:'email'},{name:'message',label:'Message',type:'textarea'}],
  register:[{name:'first',label:'First name'},{name:'last',label:'Last name'},{name:'email',label:'Email',type:'email'},{name:'phone',label:'Phone with country code'},{name:'country',label:'Country'},{name:'city',label:'City'},{name:'club',label:'Rotary E-Club name'},{name:'clubNumber',label:'Club number'},{name:'district',label:'Rotary district'},{name:'designation',label:'Rotary designation'},{name:'region',label:'Region / continent'},{name:'attendance',label:'Attendance',options:['Physical','Virtual']},{name:'guests',label:'Additional guests',type:'number'},{name:'dietary',label:'Dietary requirements',optional:true},{name:'accessibility',label:'Accessibility requirements',optional:true},{name:'source',label:'How did you hear about us?'}]
 };
-export function SubmissionForm({kind}:{kind:string}){
+export function SubmissionForm({kind,ticketTier,ticketAmount,ticketCurrency,guestAvailable=false}:{kind:string;ticketTier?:TicketCategory;ticketAmount?:number;ticketCurrency?:TicketCurrency;guestAvailable?:boolean}){
  const [status,setStatus]=useState('');const [busy,setBusy]=useState(false);const reduced=useReducedMotion();
  async function submit(e:React.FormEvent<HTMLFormElement>){e.preventDefault();setBusy(true);setStatus('');try{
   const res=await fetch('/api/submit/'+kind,{method:'POST',body:new FormData(e.currentTarget)});const data=await res.json();
@@ -20,10 +21,11 @@ export function SubmissionForm({kind}:{kind:string}){
  }catch(err){setStatus(err instanceof Error?err.message:'Unable to submit')}finally{setBusy(false)}}
  return <form className="form" onSubmit={submit}>
   <motion.div className="form-fields" variants={stagger} initial={reduced?false:'hidden'} animate="visible">
-   {fields[kind].map(f=><motion.label key={f.name} variants={rise}>{f.label}
-    {f.options?<select name={f.name} required>{f.options.map(o=><option key={o}>{o}</option>)}</select>:f.type==='textarea'?<textarea name={f.name} required={!f.optional} maxLength={5000}/>:<input name={f.name} type={f.type||'text'} required={!f.optional} maxLength={500} min={f.type==='number'?0:undefined} max={f.type==='number'?10:undefined} accept={f.type==='file'?'.jpg,.jpeg,.png,.webp,.pdf':undefined}/>}
+   {fields[kind].filter(f=>f.name!=='guests'||guestAvailable).map(f=><motion.label key={f.name} variants={rise}>{f.label}
+    {f.options?<select name={f.name} required>{f.options.map(o=><option key={o}>{o}</option>)}</select>:f.type==='textarea'?<textarea name={f.name} required={!f.optional} maxLength={5000}/>:<input name={f.name} type={f.type||'text'} required={!f.optional} maxLength={500} min={f.type==='number'?0:undefined} max={f.type==='number'?10:undefined} defaultValue={f.type==='number'?0:undefined} accept={f.type==='file'?'.jpg,.jpeg,.png,.webp,.pdf':undefined}/>}
    </motion.label>)}
   </motion.div>
+  {kind==='register'&&<><input type="hidden" name="ticketTier" value={ticketTier}/><input type="hidden" name="ticketAmount" value={ticketAmount}/><input type="hidden" name="ticketCurrency" value={ticketCurrency}/>{!guestAvailable&&<input type="hidden" name="guests" value="0"/>}</>}
   <label className="check"><input type="checkbox" name="consent" value="yes" required/> <span>I consent to the committee processing this information for the summit under the <a className="text-link" href="/privacy" target="_blank" rel="noreferrer">privacy policy</a>.</span></label>
   {kind==='register'&&<label className="check"><input type="checkbox" name="communications" value="yes" required/> I consent to event communications.</label>}
   <input name="website_check" tabIndex={-1} autoComplete="off" aria-hidden="true" style={{display:'none'}}/>

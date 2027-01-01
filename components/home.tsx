@@ -3,7 +3,6 @@ import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {AnimatePresence,motion,useMotionTemplate,useMotionValue,useReducedMotion,useScroll,useTransform} from 'framer-motion';
 import {ArrowRight,ArrowUpRight,CalendarDays,Clock3,MapPin,Users,Globe2,Handshake,Presentation} from 'lucide-react';
-import {rsvp} from './chrome';
 import {SummitIntro} from './about';
 import {ease,LiftCard,Reveal,Stagger,StaggerItem,stagger,rise} from './motion';
 import type {defaults} from '@/lib/content';
@@ -44,8 +43,8 @@ function Hero({settings}:{settings:typeof defaults}){
     <motion.h2 variants={rise}>From Screens to Service <i>— Face to Face.</i></motion.h2>
     <motion.p variants={rise}>Theme: {settings.event.theme}</motion.p>
     <motion.div className="hero-actions" variants={rise}>
-     <motion.a className="button gold" href={rsvp} target="_blank" rel="noreferrer" whileHover={hover} whileTap={reduced?undefined:{scale:0.96}}>RSVP NOW <ArrowUpRight size={17}/></motion.a>
-     <MotionLink className="button outline" href="/about" whileHover={hover} whileTap={reduced?undefined:{scale:0.96}}>EXPLORE THE SUMMIT <ArrowRight size={17}/></MotionLink>
+     <MotionLink className="button gold" href="/about" whileHover={hover} whileTap={reduced?undefined:{scale:0.96}}>EXPLORE THE SUMMIT <ArrowRight size={17}/></MotionLink>
+     <MotionLink className="button outline" href="/register" whileHover={hover} whileTap={reduced?undefined:{scale:0.96}}>TICKET PRICING <ArrowUpRight size={17}/></MotionLink>
     </motion.div>
    </motion.div>
    <motion.div className="hero-location" initial={reduced?false:{opacity:0,x:12}} animate={{opacity:1,x:0}} transition={{delay:0.55,duration:0.5,ease}}><MapPin size={14}/> BARCELONA, SPAIN</motion.div>

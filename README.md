@@ -5,14 +5,16 @@ A Next.js App Router event platform with public pages, committee dashboard, Supa
 ## Setup
 
 1. Install Node.js 22 and run `npm ci`.
-2. Copy `.env.example` to `.env.local`. Create a Supabase project and run `supabase/migrations/001_initial.sql` in its SQL editor. Set the project URL, anon key and service role key. Keep the service role key on the server.
+2. Copy `.env.example` to `.env.local`. Create a Supabase project and run the SQL files in `supabase/migrations` in filename order in its SQL editor. Existing installations only need migrations they have not already applied. Set the project URL, anon key and service role key. Keep the service role key on the server.
 3. In Supabase Authentication, create an authorised user. Insert their UUID into `public.administrators`: `insert into public.administrators (id, role) values ('USER_UUID', 'admin');`. Public signups do not grant dashboard access.
 4. Configure a verified sender domain in Resend, set `RESEND_API_KEY` and `EMAIL_FROM`. Configure the Paystack secret key and a long random rate limit salt.
-5. Run `npm run dev` and open http://localhost:3000. The public RSVP links to the committee’s existing form. The dashboard is at /admin.
+5. Run `npm run dev` and open http://localhost:3000. The dashboard is at /admin.
 
 ## Registration and payments
 
-Registration starts closed. In the dashboard settings editor, enter committee approved fees as integer minor units (for example, 100 means one major currency unit), choose supported currencies and enable registration only after approval. Categories are Physical, Virtual, Guest and Sponsorship. Physical and Virtual fees control the public registration checkout; guest fees must use the same currency. For an approved sponsorship contribution, configure the Sponsorship fee, approve the enquiry, then send its payment link from the dashboard. A unique database index prevents duplicate contribution records.
+Registration starts closed until the committee enables it in the dashboard. The ticket rates are Early Bird through 31 January 2027 at USD 50, Standard Admission from 1 February through 31 May at USD 60, and Final Release from 1 through 27 June at USD 70. Dates use Europe/Madrid. The same base rate applies to physical and virtual attendance. The server calculates the price at checkout and rejects an outdated tier if the date has changed.
+
+The dashboard settings editor can update `registration.ticketTiers` using integer minor units and a single supported currency. The `registration.fees` list remains available for separately approved Guest and Sponsorship charges. Guest fees must use the ticket currency. For an approved sponsorship contribution, configure the Sponsorship fee, approve the enquiry, then send its payment link from the dashboard. A unique database index prevents duplicate contribution records. Paystack must support the configured currency for your account.
 
 Paystack initialisation is server side. Set the webhook URL to `https://YOUR_DOMAIN/api/webhook` and use the same secret key for signature validation. The callback and signed webhook independently verify the transaction with Paystack, check the stored amount and currency, and use a database lock to prevent duplicate confirmation. Successful verification sends a receipt. Use Paystack test credentials in staging. Failed initialisation or abandoned payments remain pending for committee reconciliation; do not treat a pending registration as confirmed.
 

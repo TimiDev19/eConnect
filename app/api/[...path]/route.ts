@@ -2,6 +2,7 @@ import {NextResponse} from 'next/server';
 import {z} from 'zod';
 import {createHmac,timingSafeEqual} from 'crypto';
 import {Resend} from 'resend';
+import {activeTicket,defaultTicketTiers,ticketCategories,ticketCurrencies} from '@/lib/tickets';
 import {db,getSettings} from '@/lib/db';
 import {admin,limit,notify,paystack,ref,verifyPayment} from '@/lib/server';
 export const runtime='nodejs';
@@ -14,7 +15,7 @@ const schemas:Record<string,z.ZodTypeAny>={
  showcase:z.object({club:str,country:str,region:str,contact:str,email,title:str,description:z.string().trim().min(1).max(5000),category:str,website:z.string().url().max(500).optional().or(z.literal('')),consent}),
  sponsorship:z.object({organisation:str,contact:str,email,country:str,category:z.enum(['Gold','Silver','Bronze']),message:z.string().min(1).max(5000),consent}),
  contact:z.object({contact:str,email,message:z.string().min(1).max(5000),consent}),
- register:z.object({first:str,last:str,email,phone:str,country:str,city:str,club:str,clubNumber:str,district:str,designation:str,region:str,attendance:z.enum(['Physical','Virtual']),guests:z.coerce.number().int().min(0).max(10),dietary:z.string().max(500).optional(),accessibility:z.string().max(500).optional(),source:str,consent,communications:consent})
+ register:z.object({first:str,last:str,email,phone:str,country:str,city:str,club:str,clubNumber:str,district:str,designation:str,region:str,attendance:z.enum(['Physical','Virtual']),guests:z.coerce.number().int().min(0).max(10),ticketTier:z.enum(ticketCategories),ticketAmount:z.coerce.number().int().positive(),ticketCurrency:z.enum(ticketCurrencies),dietary:z.string().max(500).optional(),accessibility:z.string().max(500).optional(),source:str,consent,communications:consent})
 };
 const fail=(error:string,status=400)=>NextResponse.json({error},{status});
 export async function POST(req:Request,{params}:Context){const path=(await params).path;try{
@@ -30,8 +31,8 @@ export async function POST(req:Request,{params}:Context){const path=(await param
   const actor=await admin(req);if(!actor)return fail('Unauthorized',401);
   const input=await req.json();const client=db();
   if(input.action==='settings'){
-   const schema=z.object({event:z.object({name:str,theme:str}),venue:z.object({name:str,location:str}),speakers:z.array(z.object({name:str,designation:str,country:str,bio:z.string().max(5000),photo:z.string().url().optional()})),programme:z.array(str).min(2),faq:z.array(z.object({question:str,answer:z.string().max(5000)})),registration:z.object({open:z.boolean(),fees:z.array(z.object({category:z.enum(['Physical','Virtual','Guest','Sponsorship']),amount:z.number().int().positive(),currency:z.enum(['NGN','GHS','ZAR','KES','USD'])}))}),sponsorship:z.object({details:str}),livestream:z.object({details:str}),announcements:z.array(str)});
-   const value=schema.parse(input.value);if(actor.role!=='admin'&&JSON.stringify(value.registration)!==JSON.stringify((await getSettings()).registration))return fail('Only administrators can change registration settings',403);if(value.registration.open&&!value.registration.fees.some(f=>f.category==='Physical'||f.category==='Virtual'))return fail('Approved fees are required before opening registration');
+   const schema=z.object({event:z.object({name:str,theme:str}),venue:z.object({name:str,location:str}),speakers:z.array(z.object({name:str,designation:str,country:str,bio:z.string().max(5000),photo:z.string().url().optional()})),programme:z.array(str).min(2),faq:z.array(z.object({question:str,answer:z.string().max(5000)})),registration:z.object({open:z.boolean(),fees:z.array(z.object({category:z.enum(['Physical','Virtual','Guest','Sponsorship']),amount:z.number().int().positive(),currency:z.enum(ticketCurrencies)})),ticketTiers:z.array(z.object({category:z.enum(ticketCategories),amount:z.number().int().positive().max(100000000),currency:z.enum(ticketCurrencies)})).length(3).refine(t=>new Set(t.map(x=>x.category)).size===3&&new Set(t.map(x=>x.currency)).size===1,'Each ticket category must appear once with the same currency').default(defaultTicketTiers)}),sponsorship:z.object({details:str}),livestream:z.object({details:str}),announcements:z.array(str)});
+   const value=schema.parse(input.value);if(actor.role!=='admin'&&JSON.stringify(value.registration)!==JSON.stringify((await getSettings()).registration))return fail('Only administrators can change registration settings',403);
    const {error}=await client.from('event_settings').upsert({id:'public',value,updated_at:new Date().toISOString()});if(error)throw error;
   }else if(input.action==='review'){
    const table=z.enum(['project_showcases','sponsorship_enquiries']).parse(input.table);const status=z.enum(['pending','approved','rejected']).parse(input.status);const id=z.string().uuid().parse(input.id);
@@ -88,14 +89,16 @@ export async function POST(req:Request,{params}:Context){const path=(await param
   await notify('rotaryeclubsconnect@gmail.com','E-CONNECT 2027 '+path[1]+' enquiry',JSON.stringify(data,null,2));
  }else{
   const settings=await getSettings();if(!settings.registration.open)return fail('Registration is not open',403);
-  const d=data as z.infer<typeof schemas.register>;const fee=settings.registration.fees.find(f=>f.category===d.attendance);
-  if(!fee||!Number.isSafeInteger(fee.amount)||fee.amount<=0)return fail('Registration fees are not configured',503);
+  const d=data as z.infer<typeof schemas.register>;const fee=activeTicket(settings.registration.ticketTiers);
+  if(!fee)return fail('Ticket sales have ended',403);
+  if(d.ticketTier!==fee.category||d.ticketAmount!==fee.amount||d.ticketCurrency!==fee.currency)return fail('Ticket pricing has changed. Refresh the page to see the current rate.',409);
+  if(!Number.isSafeInteger(fee.amount)||fee.amount<=0)return fail('Ticket pricing is unavailable',503);
   const guestFee=settings.registration.fees.find(f=>f.category==='Guest'&&f.currency===fee.currency);
   if(d.guests&&!guestFee)return fail('Guest tickets are unavailable');
   const amount=fee.amount+d.guests*(guestFee?.amount||0);
   const {data:a,error:ae}=await client.from('attendees').insert({email:d.email,details:d}).select('id').single();if(ae)return fail('An attendee with this email already exists or registration could not be created',409);
-  const reference=ref('EC27');const {data:r,error:re}=await client.from('registrations').insert({reference,attendee_id:a.id,attendance:d.attendance,country:d.country,details:d}).select('id').single();if(re)throw re;
-  const paymentRef=ref('PAY');const {error:pe}=await client.from('payments').insert({reference:paymentRef,registration_id:r.id,category:d.attendance,amount,currency:fee.currency});if(pe)throw pe;
+  const reference=ref('EC27');const {data:r,error:re}=await client.from('registrations').insert({reference,attendee_id:a.id,attendance:d.attendance,country:d.country,details:{...d,ticketAmount:fee.amount,ticketCurrency:fee.currency}}).select('id').single();if(re)throw re;
+  const paymentRef=ref('PAY');const {error:pe}=await client.from('payments').insert({reference:paymentRef,registration_id:r.id,category:fee.category,amount,currency:fee.currency});if(pe)throw pe;
   const result=await paystack('/transaction/initialize',{email:d.email,amount,currency:fee.currency,reference:paymentRef,callback_url:(process.env.NEXT_PUBLIC_SITE_URL||new URL(req.url).origin)+'/api/payment/callback'});
   return NextResponse.json({reference,authorizationUrl:result.authorization_url});
  }
