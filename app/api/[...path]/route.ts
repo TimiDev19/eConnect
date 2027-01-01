@@ -1,11 +1,11 @@
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
-import {createHmac,timingSafeEqual} from 'crypto';
 import {Resend} from 'resend';
 import {activeTicket,defaultTicketTiers,ticketCategories,ticketCurrencies} from '@/lib/tickets';
 import {defaultSponsorPackages,sponsorCategories,sponsorPackage} from '@/lib/sponsorship';
-import {db,getSettings} from '@/lib/db';
-import {admin,limit,notify,paystack,ref,verifyPayment} from '@/lib/server';
+import {db,DatabaseConfigurationError,getSettings} from '@/lib/db';
+import {admin,limit,notify,ref,verifyPayment} from '@/lib/server';
+import {createCheckout,siteOrigin,stripeClient} from '@/lib/stripe';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 type Context={params:Promise<{path:string[]}>};
@@ -29,11 +29,25 @@ const schemas:Record<string,z.ZodTypeAny>={
 const fail=(error:string,status=400)=>NextResponse.json({error},{status});
 export async function POST(req:Request,{params}:Context){const path=(await params).path;try{
  if(path[0]==='webhook'){
-  const key=process.env.PAYSTACK_SECRET_KEY;if(!key)return fail('Not configured',503);
-  const raw=await req.text();const sig=req.headers.get('x-paystack-signature')||'';
-  const expected=createHmac('sha512',key).update(raw).digest('hex');
-  if(sig.length!==expected.length||!timingSafeEqual(Buffer.from(sig),Buffer.from(expected)))return fail('Invalid signature',401);
-  const event=JSON.parse(raw);if(event.event==='charge.success'&&typeof event.data?.reference==='string')await verifyPayment(event.data.reference);
+  const secret=process.env.STRIPE_WEBHOOK_SECRET;
+  const signature=req.headers.get('stripe-signature');
+  if(!secret||!process.env.STRIPE_SECRET_KEY)return fail('Not configured',503);
+  if(!signature)return fail('Missing signature',400);
+  const raw=await req.text();
+  let event;
+  try{event=stripeClient().webhooks.constructEvent(raw,signature,secret)}catch{return fail('Invalid signature',400)}
+  if(event.type==='checkout.session.completed'||event.type==='checkout.session.async_payment_succeeded'){
+   const session=event.data.object;
+   if(!session.client_reference_id)return fail('Missing payment reference',400);
+   await verifyPayment(session.client_reference_id,session.id);
+  }else if(event.type==='checkout.session.async_payment_failed'||event.type==='checkout.session.expired'){
+   const session=event.data.object;
+   if(session.client_reference_id){
+    const {error}=await db().from('payments').update({status:event.type==='checkout.session.expired'?'abandoned':'failed',updated_at:new Date().toISOString()})
+     .eq('reference',session.client_reference_id).eq('status','pending').contains('provider_data',{provider:'stripe',stripeSessionId:session.id});
+    if(error)throw error;
+   }
+  }
   return NextResponse.json({ok:true});
  }
  if(path[0]==='admin'){
@@ -67,8 +81,8 @@ export async function POST(req:Request,{params}:Context){const path=(await param
    const paymentRef=ref('PAY');
    const {error:pe}=await client.from('payments').insert({reference:paymentRef,category:'Sponsorship',amount:fee.amount,currency:fee.currency,provider_data:{enquiryId:id,email:enquiry.details.email}});
    if(pe)throw pe;
-   const result=await paystack('/transaction/initialize',{email:enquiry.details.email,amount:fee.amount,currency:fee.currency,reference:paymentRef,callback_url:(process.env.NEXT_PUBLIC_SITE_URL||new URL(req.url).origin)+'/api/payment/callback'});
-   await notify(enquiry.details.email,'E-CONNECT 2027 sponsorship contribution','Your approved contribution payment link: '+result.authorization_url);
+   const url=await createCheckout({email:enquiry.details.email,amount:fee.amount,currency:fee.currency,reference:paymentRef,description:category+' Sponsor · E-CONNECT 2027',origin:siteOrigin(req.url)});
+   await notify(enquiry.details.email,'E-CONNECT 2027 sponsorship contribution','Your approved contribution payment link: '+url);
   }else if(input.action==='retry_email'){
    if(actor.role!=='admin'||!process.env.RESEND_API_KEY||!process.env.EMAIL_FROM)return fail('Email service unavailable',503);
    const id=z.string().uuid().parse(input.id);
@@ -85,6 +99,7 @@ export async function POST(req:Request,{params}:Context){const path=(await param
   await client.from('audit_logs').insert({actor:actor.id,action:input.action});return NextResponse.json({ok:true});
  }
  if(path[0]!=='submit'||!schemas[path[1]])return fail('Not found',404);
+ if(['register','sponsorship'].includes(path[1])&&!process.env.STRIPE_SECRET_KEY)return fail('Payments are not configured',503);
  if(!await limit(req,path[1]))return fail('Too many submissions. Please try again later.',429);
  const form=await req.formData();if(form.get('website_check'))return fail('Invalid submission');
  const raw=Object.fromEntries([...form.entries()].filter(([k,v])=>k!=='file'&&typeof v==='string'));
@@ -100,7 +115,6 @@ export async function POST(req:Request,{params}:Context){const path=(await param
   }
   const {error}=await client.from('project_showcases').insert({details:data,file_path});if(error)throw error;
  }else if(path[1]==='sponsorship'){
-  if(!process.env.PAYSTACK_SECRET_KEY)return fail('Sponsorship payments are not configured',503);
   const d=data as z.infer<typeof schemas.sponsorship>;
   const settings=await getSettings();const price=sponsorPackage(settings.sponsorship.packages,d.category);
   if(!price)return fail('Sponsorship pricing is unavailable',503);
@@ -112,8 +126,8 @@ export async function POST(req:Request,{params}:Context){const path=(await param
   const paymentRef=ref('PAY');
   const {error:pe}=await client.from('payments').insert({reference:paymentRef,category:'Sponsorship',amount:price.amount,currency:price.currency,provider_data:{enquiryId:enquiry.id,email:d.email,anonymous,sponsorCategory:d.category}});
   if(pe)throw pe;
-  const result=await paystack('/transaction/initialize',{email:d.email,amount:price.amount,currency:price.currency,reference:paymentRef,callback_url:(process.env.NEXT_PUBLIC_SITE_URL||new URL(req.url).origin)+'/api/payment/callback'});
-  return NextResponse.json({reference,authorizationUrl:result.authorization_url});
+  const authorizationUrl=await createCheckout({email:d.email,amount:price.amount,currency:price.currency,reference:paymentRef,description:d.category+' Sponsor · E-CONNECT 2027',origin:siteOrigin(req.url)});
+  return NextResponse.json({reference,authorizationUrl});
  }else if(path[1]==='contact'){
   const {error}=await client.from('contact_messages').insert({details:data});if(error)throw error;
   await notify('rotaryeclubsconnect@gmail.com','E-CONNECT 2027 contact enquiry',JSON.stringify(data,null,2));
@@ -127,16 +141,26 @@ export async function POST(req:Request,{params}:Context){const path=(await param
   const {data:a,error:ae}=await client.from('attendees').insert({email:d.email,details:d}).select('id').single();if(ae)return fail('An attendee with this email already exists or registration could not be created',409);
   const reference=ref('EC27');const {data:r,error:re}=await client.from('registrations').insert({reference,attendee_id:a.id,attendance:null,country:d.country,details:{...d,ticketAmount:fee.amount,ticketCurrency:fee.currency}}).select('id').single();if(re)throw re;
   const paymentRef=ref('PAY');const {error:pe}=await client.from('payments').insert({reference:paymentRef,registration_id:r.id,category:fee.category,amount,currency:fee.currency});if(pe)throw pe;
-  const result=await paystack('/transaction/initialize',{email:d.email,amount,currency:fee.currency,reference:paymentRef,callback_url:(process.env.NEXT_PUBLIC_SITE_URL||new URL(req.url).origin)+'/api/payment/callback'});
-  return NextResponse.json({reference,authorizationUrl:result.authorization_url});
+  const authorizationUrl=await createCheckout({email:d.email,amount,currency:fee.currency,reference:paymentRef,description:fee.category+' Ticket · E-CONNECT 2027',origin:siteOrigin(req.url)});
+  return NextResponse.json({reference,authorizationUrl});
  }
  return NextResponse.json({ok:true});
- }catch(e){if(e instanceof z.ZodError)return fail('Please check the submitted fields');console.error('Request failed',e instanceof Error?e.message:'service error');return fail('Unable to complete request. Please try again later.',503)}
+ }catch(e){
+  if(e instanceof z.ZodError)return fail('Please check the submitted fields');
+  if(e instanceof DatabaseConfigurationError){
+   console.error(e.message);
+   return fail(process.env.NODE_ENV==='development'?'Database configuration missing: '+e.missing.join(', ')+'. Update .env.local and restart the server.':'The registration service is temporarily unavailable. Please contact the committee.',503);
+  }
+  console.error('Request failed',e instanceof Error?e.message:'service error');
+  return fail('Unable to complete request. Please try again later.',503);
+ }
 }
 export async function GET(req:Request,{params}:Context){const path=(await params).path;try{
  if(path[0]==='payment'&&path[1]==='callback'){
-  const reference=new URL(req.url).searchParams.get('reference');if(!reference)return NextResponse.redirect(new URL('/confirmation?status=pending',req.url));
-  await verifyPayment(reference);return NextResponse.redirect(new URL('/confirmation?reference='+encodeURIComponent(reference),req.url));
+  const query=new URL(req.url).searchParams;
+  const reference=query.get('reference');const sessionId=query.get('session_id');
+  if(!reference||!sessionId)return NextResponse.redirect(new URL('/confirmation?status=pending',req.url));
+  await verifyPayment(reference,sessionId);return NextResponse.redirect(new URL('/confirmation?reference='+encodeURIComponent(reference),req.url));
  }
  if(path[0]==='admin'){
   if(!await admin(req))return fail('Unauthorized',401);const client=db();

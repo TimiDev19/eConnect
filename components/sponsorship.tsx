@@ -87,7 +87,7 @@ export function SponsorshipForm({packages}:{packages:SponsorPackage[]}){
     <button type="submit" className={buttonVariants({variant:'gold'})} disabled={busy||!selected}>
      {busy?'Starting payment…':'Continue to payment'} <ArrowRight size={16}/>
     </button>
-    <small>Payment is completed securely with Paystack.</small>
+    <small>Payment is completed securely with Stripe.</small>
     {error&&<div role="alert" className="notice">{error}</div>}
    </aside>
   </div>
