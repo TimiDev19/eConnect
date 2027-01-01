@@ -206,3 +206,8 @@
 .ticket-card p{font-size:14px;color:var(--muted);margin:0}
 .registration-section{border-top:1px solid #e4dfd4;padding-top:14px}
 @media(max-width:760px){.ticket-grid{grid-template-columns:1fr}.ticket-card{padding:20px}}
+.registration-fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:15px 18px}
+@media(max-width:600px){.registration-fields{grid-template-columns:1fr}}
+.ticket-form-link{display:inline-flex;align-items:center;gap:8px;margin-top:20px;color:#174b96;font-size:14px;font-weight:700}
+.registration-section{scroll-margin-top:100px;padding-top:28px}
+.registration-section .form{max-width:760px}

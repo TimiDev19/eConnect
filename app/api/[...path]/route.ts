@@ -15,7 +15,12 @@ const schemas:Record<string,z.ZodTypeAny>={
  showcase:z.object({club:str,country:str,region:str,contact:str,email,title:str,description:z.string().trim().min(1).max(5000),category:str,website:z.string().url().max(500).optional().or(z.literal('')),consent}),
  sponsorship:z.object({organisation:str,contact:str,email,country:str,category:z.enum(['Gold','Silver','Bronze']),message:z.string().min(1).max(5000),consent}),
  contact:z.object({contact:str,email,message:z.string().min(1).max(5000),consent}),
- register:z.object({first:str,last:str,email,phone:str,country:str,city:str,club:str,clubNumber:str,district:str,designation:str,region:str,attendance:z.enum(['Physical','Virtual']),guests:z.coerce.number().int().min(0).max(10),ticketTier:z.enum(ticketCategories),ticketAmount:z.coerce.number().int().positive(),ticketCurrency:z.enum(ticketCurrencies),dietary:z.string().max(500).optional(),accessibility:z.string().max(500).optional(),source:str,consent,communications:consent})
+ register:z.object({
+  first:str,last:str,club:str,district:str,country:str,email,
+  phone:z.string().trim().min(5).max(40),
+  ticketTier:z.enum(ticketCategories),ticketAmount:z.coerce.number().int().positive(),ticketCurrency:z.enum(ticketCurrencies),
+  consent,communications:consent
+ })
 };
 const fail=(error:string,status=400)=>NextResponse.json({error},{status});
 export async function POST(req:Request,{params}:Context){const path=(await params).path;try{
@@ -93,11 +98,9 @@ export async function POST(req:Request,{params}:Context){const path=(await param
   if(!fee)return fail('Ticket sales have ended',403);
   if(d.ticketTier!==fee.category||d.ticketAmount!==fee.amount||d.ticketCurrency!==fee.currency)return fail('Ticket pricing has changed. Refresh the page to see the current rate.',409);
   if(!Number.isSafeInteger(fee.amount)||fee.amount<=0)return fail('Ticket pricing is unavailable',503);
-  const guestFee=settings.registration.fees.find(f=>f.category==='Guest'&&f.currency===fee.currency);
-  if(d.guests&&!guestFee)return fail('Guest tickets are unavailable');
-  const amount=fee.amount+d.guests*(guestFee?.amount||0);
+  const amount=fee.amount;
   const {data:a,error:ae}=await client.from('attendees').insert({email:d.email,details:d}).select('id').single();if(ae)return fail('An attendee with this email already exists or registration could not be created',409);
-  const reference=ref('EC27');const {data:r,error:re}=await client.from('registrations').insert({reference,attendee_id:a.id,attendance:d.attendance,country:d.country,details:{...d,ticketAmount:fee.amount,ticketCurrency:fee.currency}}).select('id').single();if(re)throw re;
+  const reference=ref('EC27');const {data:r,error:re}=await client.from('registrations').insert({reference,attendee_id:a.id,attendance:null,country:d.country,details:{...d,ticketAmount:fee.amount,ticketCurrency:fee.currency}}).select('id').single();if(re)throw re;
   const paymentRef=ref('PAY');const {error:pe}=await client.from('payments').insert({reference:paymentRef,registration_id:r.id,category:fee.category,amount,currency:fee.currency});if(pe)throw pe;
   const result=await paystack('/transaction/initialize',{email:d.email,amount,currency:fee.currency,reference:paymentRef,callback_url:(process.env.NEXT_PUBLIC_SITE_URL||new URL(req.url).origin)+'/api/payment/callback'});
   return NextResponse.json({reference,authorizationUrl:result.authorization_url});

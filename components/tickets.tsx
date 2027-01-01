@@ -1,4 +1,4 @@
-import {CalendarDays,CheckCircle2,Ticket} from 'lucide-react';
+import {ArrowDown,CalendarDays,CheckCircle2,Ticket} from 'lucide-react';
 import {Stagger,StaggerItem,LiftCard} from '@/components/motion';
 import {ticketCategories,ticketDetails,formatTicketAmount,type TicketCategory,type TicketTier} from '@/lib/tickets';
 
@@ -17,5 +17,6 @@ export function TicketCards({tiers,active}:{tiers:TicketTier[];active:TicketCate
     <p>{detail.description}</p>
    </LiftCard></StaggerItem>
   })}</Stagger>
+  <a className="ticket-form-link" href="#attendee-form">View attendee form <ArrowDown size={16}/></a>
  </section>
 }
