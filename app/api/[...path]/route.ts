@@ -1,7 +1,7 @@
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
 import {Resend} from 'resend';
-import {activeTicket,defaultTicketTiers,ticketCategories,ticketCurrencies} from '@/lib/tickets';
+import {activeTicket,defaultTicketTiers,defaultTicketSchedule,validTicketSchedule,ticketCategories,ticketCurrencies} from '@/lib/tickets';
 import {defaultSponsorPackages,sponsorCategories,sponsorPackage} from '@/lib/sponsorship';
 import {db,DatabaseConfigurationError,getSettings} from '@/lib/db';
 import {admin,limit,notify,ref,verifyPayment} from '@/lib/server';
@@ -54,11 +54,11 @@ export async function POST(req:Request,{params}:Context){const path=(await param
   const actor=await admin(req);if(!actor)return fail('Unauthorized',401);
   const input=await req.json();const client=db();
   if(input.action==='settings'){
-   const schema=z.object({event:z.object({name:str,theme:str}),venue:z.object({name:str,location:str}),speakers:z.array(z.object({name:str,designation:str,country:str,bio:z.string().max(5000),photo:z.string().url().optional()})),programme:z.array(str).min(2),faq:z.array(z.object({question:str,answer:z.string().max(5000)})),registration:z.object({open:z.boolean(),fees:z.array(z.object({category:z.enum(['Physical','Virtual','Guest','Sponsorship']),amount:z.number().int().positive(),currency:z.enum(ticketCurrencies)})),ticketTiers:z.array(z.object({category:z.enum(ticketCategories),amount:z.number().int().positive().max(100000000),currency:z.enum(ticketCurrencies)})).length(3).refine(t=>new Set(t.map(x=>x.category)).size===3&&new Set(t.map(x=>x.currency)).size===1,'Each ticket category must appear once with the same currency').default(defaultTicketTiers)}),sponsorship:z.object({details:str,packages:z.array(z.object({category:z.enum(sponsorCategories),amount:z.number().int().positive().max(100000000),currency:z.enum(ticketCurrencies)})).length(3).refine(p=>new Set(p.map(x=>x.category)).size===3,'Each sponsor category must appear once').default(defaultSponsorPackages)}),livestream:z.object({details:str}),announcements:z.array(str)});
+   const schema=z.object({event:z.object({name:str,theme:str}),venue:z.object({name:str,location:str}),speakers:z.array(z.object({name:str,designation:str,country:str,bio:z.string().max(5000),photo:z.string().url().optional()})),programme:z.array(str).min(2),faq:z.array(z.object({question:str,answer:z.string().max(5000)})),registration:z.object({open:z.boolean(),fees:z.array(z.object({category:z.enum(['Physical','Virtual','Guest','Sponsorship']),amount:z.number().int().positive(),currency:z.enum(ticketCurrencies)})),ticketSchedule:z.object({start:z.string(),earlyEnd:z.string(),standardEnd:z.string(),finalEnd:z.string()}).refine(validTicketSchedule,'Ticket dates must be valid and in order').default(defaultTicketSchedule),ticketTiers:z.array(z.object({category:z.enum(ticketCategories),amount:z.number().int().positive().max(100000000),currency:z.enum(ticketCurrencies)})).length(3).refine(t=>new Set(t.map(x=>x.category)).size===3&&new Set(t.map(x=>x.currency)).size===1,'Each ticket category must appear once with the same currency').default(defaultTicketTiers)}),sponsorship:z.object({details:str,packages:z.array(z.object({category:z.enum(sponsorCategories),amount:z.number().int().positive().max(100000000),currency:z.enum(ticketCurrencies)})).length(3).refine(p=>new Set(p.map(x=>x.category)).size===3,'Each sponsor category must appear once').default(defaultSponsorPackages)}),livestream:z.object({details:str}),announcements:z.array(str)});
    const value=schema.parse(input.value);
    if(actor.role!=='admin'){
     const current=await getSettings();
-    if(JSON.stringify(value.registration)!==JSON.stringify(current.registration)||JSON.stringify(value.sponsorship.packages)!==JSON.stringify(current.sponsorship.packages))return fail('Only administrators can change payment settings',403);
+    if(value.registration.open!==current.registration.open||JSON.stringify(value.registration.fees)!==JSON.stringify(current.registration.fees)||JSON.stringify(value.registration.ticketTiers)!==JSON.stringify(current.registration.ticketTiers)||JSON.stringify(value.registration.ticketSchedule)!==JSON.stringify(current.registration.ticketSchedule)||JSON.stringify(value.sponsorship.packages)!==JSON.stringify(current.sponsorship.packages))return fail('Only administrators can change payment settings',403);
    }
    const {error}=await client.from('event_settings').upsert({id:'public',value,updated_at:new Date().toISOString()});if(error)throw error;
   }else if(input.action==='review'){
@@ -133,7 +133,7 @@ export async function POST(req:Request,{params}:Context){const path=(await param
   await notify('rotaryeclubsconnect@gmail.com','E-CONNECT 2027 contact enquiry',JSON.stringify(data,null,2));
  }else{
   const settings=await getSettings();if(!settings.registration.open)return fail('Registration is not open',403);
-  const d=data as z.infer<typeof schemas.register>;const fee=activeTicket(settings.registration.ticketTiers);
+  const d=data as z.infer<typeof schemas.register>;const fee=activeTicket(settings.registration.ticketTiers,settings.registration.ticketSchedule);
   if(!fee)return fail('Ticket sales have ended',403);
   if(d.ticketTier!==fee.category||d.ticketAmount!==fee.amount||d.ticketCurrency!==fee.currency)return fail('Ticket pricing has changed. Refresh the page to see the current rate.',409);
   if(!Number.isSafeInteger(fee.amount)||fee.amount<=0)return fail('Ticket pricing is unavailable',503);

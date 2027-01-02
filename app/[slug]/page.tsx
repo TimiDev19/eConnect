@@ -1,4 +1,5 @@
 import {notFound} from 'next/navigation';
+import {testCheckoutEnabled} from '@/lib/test-checkout';
 import Link from 'next/link';
 import {ArrowDown,Handshake} from 'lucide-react';
 import {titles,faq} from '@/lib/content';
@@ -8,7 +9,7 @@ import {AboutSummit} from '@/components/about';
 import {TicketCards} from '@/components/tickets';
 import {SponsorshipForm} from '@/components/sponsorship';
 import {getPublicSponsors} from '@/lib/sponsor-data';
-import {activeTicket,activeTicketCategory,formatTicketAmount,ticketDetails,ticketCategories} from '@/lib/tickets';
+import {activeTicket,activeTicketCategory,ticketDateLabel,formatTicketAmount,ticketDetails,ticketCategories} from '@/lib/tickets';
 import {FAQAccordion,HeadingItem,LiftCard,PageHeading,Reveal,Stagger,StaggerItem} from '@/components/motion';
 export const dynamic='force-dynamic';
 export async function generateMetadata({params}:{params:Promise<{slug:string}>}){const {slug}=await params;return {title:titles[slug]||'E-CONNECT 2027',alternates:{canonical:'/'+slug}}}
@@ -30,13 +31,13 @@ export default async function Page({params}:{params:Promise<{slug:string}>}){con
   </>;break;
  }
  case 'register':{
-  const now=new Date();const active=activeTicket(s.registration.ticketTiers,now);const category=activeTicketCategory(now);
-  body=<><TicketCards tiers={s.registration.ticketTiers} active={category}/>
+  const now=new Date();const active=activeTicket(s.registration.ticketTiers,s.registration.ticketSchedule,now);const category=activeTicketCategory(s.registration.ticketSchedule,now);
+  body=<><TicketCards tiers={s.registration.ticketTiers} schedule={s.registration.ticketSchedule} active={category}/>
    <section className="registration-section" id="attendee-form" aria-labelledby="attendee-form-heading">
     <div className="eyebrow"><span/> TICKET REGISTRATION</div>
     <h2 id="attendee-form-heading">Attendee details</h2>
     <p>Enter the details of the person attending the summit.</p>
-    {!active?<div className="notice">Ticket sales have ended.</div>:s.registration.open
+    {!active?<div className="notice">Ticket sales are currently outside the configured dates.</div>:s.registration.open
      ?<div className="notice">Your ticket rate is {ticketDetails[active.category].name} · {formatTicketAmount(active.amount,active.currency)} {active.currency} per person.</div>
      :<div className="notice">Registration and payment will open when authorised by the Planning Committee. The form is visible now.</div>}
     <SubmissionForm kind="register" registrationAvailable={!!active&&s.registration.open}
@@ -48,10 +49,10 @@ export default async function Page({params}:{params:Promise<{slug:string}>}){con
  case 'faq':{
   const items=s.faq.length?s.faq.map(x=>[x.question,x.answer]):faq;
   body=<FAQAccordion items={items.map(([q,a])=>[q,q==='What is the registration fee?'
-   ?ticketCategories.map(c=>{const tier=s.registration.ticketTiers.find(t=>t.category===c);return tier?ticketDetails[c].name+' '+formatTicketAmount(tier.amount,tier.currency)+' '+tier.currency+' ('+ticketDetails[c].dates+')':''}).filter(Boolean).join(' · ')
-   :q==='Is registration open?'?(s.registration.open&&activeTicket(s.registration.ticketTiers)?'Registration is open. Visit the Registration page to book.':'Registration is currently closed. Check the Registration page for updates.'):a])}/>;break;
+   ?ticketCategories.map(c=>{const tier=s.registration.ticketTiers.find(t=>t.category===c);return tier?ticketDetails[c].name+' '+formatTicketAmount(tier.amount,tier.currency)+' '+tier.currency+' ('+ticketDateLabel(c,s.registration.ticketSchedule)+')':''}).filter(Boolean).join(' · ')
+   :q==='Is registration open?'?(s.registration.open&&activeTicket(s.registration.ticketTiers,s.registration.ticketSchedule)?'Registration is open. Visit the Registration page to book.':'Registration is currently closed. Check the Registration page for updates.'):a])}/>;break;
  }
  default:body=<><h2>E-CONNECT 2027 Planning Committee</h2><p>Chair: Oluwagbenga Ofi (Ben Law), Assistant Governor, District 9126.</p><p><a className="text-link" href="mailto:rotaryeclubsconnect@gmail.com">rotaryeclubsconnect@gmail.com</a></p><p>For WhatsApp community information, contact the committee.</p><SubmissionForm kind="contact"/></>;
  }
- return <main><PageHeading><HeadingItem className="eyebrow light"><span/> E-CONNECT 2027</HeadingItem><HeadingItem><h1>{titles[slug]}</h1></HeadingItem></PageHeading><section className="page-content container">{body}</section></main>
+ return <main><PageHeading><HeadingItem className="eyebrow light"><span/> E-CONNECT 2027</HeadingItem><HeadingItem><h1>{titles[slug]}</h1></HeadingItem></PageHeading><section className="page-content container">{['register','sponsorship'].includes(slug)&&testCheckoutEnabled()&&<div className="notice"><a className="text-link" href="/test-payment">Open Stripe test checkout</a><p>Local test mode · No registration is created.</p></div>}{body}</section></main>
 }

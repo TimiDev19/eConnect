@@ -13,21 +13,35 @@ export const ticketDetails:Record<TicketCategory,{name:string;dates:string;descr
  standard:{name:'Standard Admission',dates:'1 February – 31 May 2027',description:'The regular ticket rate for the summit.'},
  final:{name:'Final Release',dates:'1 – 27 June 2027',description:'The final ticket rate through event day.'}
 };
+export type TicketSchedule={start:string;earlyEnd:string;standardEnd:string;finalEnd:string};
+export const defaultTicketSchedule:TicketSchedule={start:'',earlyEnd:'2027-01-31',standardEnd:'2027-05-31',finalEnd:'2027-06-27'};
+export function validTicketSchedule(s:TicketSchedule):boolean{
+ const valid=(d:string)=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&!Number.isNaN(Date.parse(d+'T00:00:00Z'))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d;
+ return (!s.start||valid(s.start)&&s.start<=s.earlyEnd)&&valid(s.earlyEnd)&&valid(s.standardEnd)&&valid(s.finalEnd)&&s.earlyEnd<s.standardEnd&&s.standardEnd<s.finalEnd;
+}
+function nextDay(d:string){return new Date(Date.parse(d+'T00:00:00Z')+86400000).toISOString().slice(0,10)}
+export function ticketDateLabel(category:TicketCategory,s:TicketSchedule=defaultTicketSchedule){
+ const format=(d:string)=>new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(d+'T00:00:00Z'));
+ if(category==='early')return s.start?format(s.start)+' – '+format(s.earlyEnd):'Through '+format(s.earlyEnd);
+ if(category==='standard')return format(nextDay(s.earlyEnd))+' – '+format(s.standardEnd);
+ return format(nextDay(s.standardEnd))+' – '+format(s.finalEnd);
+}
 const barcelonaDate=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Madrid',year:'numeric',month:'2-digit',day:'2-digit'});
 export function summitDate(now:Date=new Date()):string {
  const parts=barcelonaDate.formatToParts(now);
  const part=(type:Intl.DateTimeFormatPartTypes)=>parts.find(p=>p.type===type)?.value||'';
- return `${part('year')}-${part('month')}-${part('day')}`;
+ return part('year')+'-'+part('month')+'-'+part('day');
 }
-export function activeTicketCategory(now:Date=new Date()):TicketCategory|null {
+export function activeTicketCategory(schedule:TicketSchedule=defaultTicketSchedule,now:Date=new Date()):TicketCategory|null {
+ if(!validTicketSchedule(schedule))return null;
  const date=summitDate(now);
- if(date>'2027-06-27')return null;
- if(date>='2027-06-01')return 'final';
- if(date>='2027-02-01')return 'standard';
- return 'early';
+ if((schedule.start&&date<schedule.start)||date>schedule.finalEnd)return null;
+ if(date<=schedule.earlyEnd)return 'early';
+ if(date<=schedule.standardEnd)return 'standard';
+ return 'final';
 }
-export function activeTicket(tiers:TicketTier[],now:Date=new Date()):TicketTier|null {
- const category=activeTicketCategory(now);
+export function activeTicket(tiers:TicketTier[],schedule:TicketSchedule=defaultTicketSchedule,now:Date=new Date()):TicketTier|null {
+ const category=activeTicketCategory(schedule,now);
  return category?tiers.find(t=>t.category===category)||null:null;
 }
 export function formatTicketAmount(amount:number,currency:string):string {
